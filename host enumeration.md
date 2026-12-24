@@ -1,0 +1,397 @@
+---
+id: 6627241c-4b83-4553-b110-21fc45dcbb3f
+created: 2026-05-02T12:30:59
+---
+
+# TOC
+- [[#Host Discovery|Host Discovery]]
+  - [[#Scan IP List|Scan IP List]]
+- [[#Host & Port Scanning|Host & Port Scanning]]
+  - [[#Discovering Open TCP Ports|Discovering Open TCP Ports]]
+  - [[#Filtered Ports|Filtered Ports]]
+  - [[#Discovering UDP open ports|Discovering UDP open ports]]
+- [[#Saving results|Saving results]]
+  - [[#Style Sheets|Style Sheets]]
+- [[#Service Enumeration|Service Enumeration]]
+  - [[#Version Detection|Version Detection]]
+  - [[#Banner Grabbing|Banner Grabbing]]
+  - [[#lab solved by|lab solved by]]
+- [[#Nmap Scripting Engine|Nmap Scripting Engine]]
+  - [[#default|default]]
+  - [[#specific scripts category|specific scripts category]]
+  - [[#defined scripts|defined scripts]]
+  - [[#Nmap - specifying scripts|Nmap - specifying scripts]]
+  - [[#Vulnerability Assessment|Vulnerability Assessment]]
+- [[#Performance|Performance]]
+  - [[#Timeouts|Timeouts]]
+  - [[#Max Retries|Max Retries]]
+  - [[#Rates|Rates]]
+  - [[#Timing|Timing]]
+
+# Host Discovery
+- most effective -> **ICMP echo requests**
+- recommended to store every scan
+
+```bash
+sudo nmap <target ip> -sn -oA | grep for | cut -d "" -f5
+```
+
+| **scanning options** | **Description** |
+| --- | --- |
+| 10.129.2.0/24 | target IP range |
+| -sn | disables port scanning |
+| -oA | stores result in all formats starting with name 'tnet' |
+| -iL | Performs defined scans against targets in list |
+| --reason | display reason for specific result |
+| -PE | perform scan using **ICMP Echo Requests** |
+| --disable-arp-ping | disables **ARP Ping** |
+| -n | Disable DNS Resolution |
+| -Pn | Disable ICMP Echo Requests |
+| -F | Scans top 100 ports. |
+
+- scanning method only works if Firewall of hosts allows it
+
+## Scan IP List
+```bash
+sudo nmap -sn -oA tnet -iL hosts.lst | grep for | cut -d" " -f5
+```
+
+### ICMP Echo Request
+- if we disable port scan (`-sn`), Nmap ping scans w **ICMP Echo Requests** (`-PE`)
+- Once sent, we expect **ICMP Reply** if pinging host is alive.
+- prev scans didnt do so because before ICMP, it would send **ARP ping** and rcv **ARP reply**
+
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.18 -sn -oA host -PE --packet-trace 
+
+Starting Nmap 7.80 ( https://nmap.org ) at 2020-06-15 00:08 CEST
+SENT (0.0074s) ARP who-has 10.129.2.18 tell 10.10.14.2
+RCVD (0.0309s) ARP reply 10.129.2.18 is-at DE:AD:00:00:BE:EF
+Nmap scan report for 10.129.2.18
+Host is up (0.023s latency).
+MAC Address: DE:AD:00:00:BE:EF
+Nmap done: 1 IP address (1 host up) scanned in 0.05 seconds
+```
+
+# Host & Port Scanning
+- we need info including
+  - Open ports and services
+  - service versions
+  - info that services provided
+  - OS
+- 6 diff states for scanned port
+
+| **States** | **Description** |
+| --- | --- |
+| open | indicates connection to scanned port has been established. |
+|  | connection can be **TCP, UDP, SCTP** |
+| closed | TCP indicates that the packet we rcvd back contained **RST** flag. |
+|  | This method can be used to determine if host is alive |
+| filtered | nmap can't correctly id whether open/closed. Either no response |
+|  | returned from target for port, or we get error code from target. |
+| unfiltered | only occurs during **TCP-ACK** scan. means that port is accessible, |
+|  | but cannot be determined whether open/closed |
+| open\\ | if we dont get response for specific port. indicates firewall/ |
+| filtered | packet filter |
+|  |  |
+| closed\\ | only occurs in **IP ID idle** scans and indicates that it was |
+| filtered | impossible to determine if port closed/filtered by Firewall |
+
+## Discovering Open TCP Ports
+- by default, nmap scans top 1000 TCP w SYN scan (`-sS`)
+- (`-sS`) default when root, otherwise (`-sT`)
+
+#### defining ports
+- `-p 22, 25, 80` 
+- `-p 22-445`
+- `--top-ports=10` -> from nmap db which have signed as most freq.
+- `-p-` -> all ports
+
+#### Connect scan (aka: full TCP connect scan)
+- `-sT` -> [TCP Connect Scan](https://nmap.org/book/scan-methods-connect-scan.html)
+- uses TCP 3-way handshake
+- sends `SYN` packet & waits for response
+- open if `SYN-ACK`, closed if `RST`
+- highly accurate (completes 3-way TCP handshake)
+- least stealthy -> establishes full connection -> creates logs on most systems, easily detected by IPS/IDS
+- to use when accuracy is priority, map network without causing significant disruption to services
+- interacts cleanly w services. less likely to cause errors
+- polite scan
+
+#### Half open scan (SYN)
+- SYN considered more stealthy
+- doesn't complete full handshake
+- leave connection incomplete after sending init SYN packet
+- minimises chances of triggering connection logs while still gathering port state info
+
+#### Version Scan
+- `-sV`
+
+## Filtered Ports
+- packets either dropped/rejected
+- when dropped:
+  - nmap rcvs not response from target.
+  - default `--max-retries` set to `10`.
+  - nmap resends req to target port to check if packet was accidentally mishandled or not
+
+## Discovering UDP open ports
+- UDP -> stateless protocol
+- doesnt req 3-way handshake -> doesnt rcv ack
+- timout much longer
+- `-sU` much slower than `-sS`
+
+### UDP Port Scan
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.28 -F -sU
+
+Starting Nmap 7.80 ( https://nmap.org ) at 2020-06-15 16:01 CEST
+Nmap scan report for 10.129.2.28
+Host is up (0.059s latency).
+Not shown: 95 closed ports
+PORT     STATE         SERVICE
+68/udp   open|filtered dhcpc
+137/udp  open          netbios-ns
+138/udp  open|filtered netbios-dgm
+631/udp  open|filtered ipp
+5353/udp open          zeroconf
+MAC Address: DE:AD:00:00:BE:EF (Intel Corporate)
+
+Nmap done: 1 IP address (1 host up) scanned in 98.07 seconds
+```
+- if we get ICMP response w error code 3 -> port closed.
+
+
+# Saving results
+- Normal output (`-oN`) -> `.nmap`
+- Grepable output (`-oG`) -> `.gnmap`
+- XML output (`-oX`) -> `.xml`
+- All outputs (`-oA`)
+
+## Style Sheets
+- create HTML reports
+- convert xml -> HTML using `xsltproc`
+
+`xsltproc target.xml -o target.html`
+
+# Service Enumeration
+
+## Version Detection
+- recommended to perform quick port scan first -> gives small overview of avl ports
+- causes less traffic -> stealthy
+- run port scan in bg (`-p-`)
+- `verbosity level` (`-v` / `-vv`) -> shows open ports directly when nmap detectsessential to determine application 
+
+## Banner Grabbing
+- nmap looks at banners of scanned ports and prints them out.
+- cannot id versions through banners.
+- attempts to id through signature based matching system. -> increases duration.
+- automatic scan can miss some info because sometimes nmap doesnt know how to handle.
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.28 -p- -sV -Pn -n --disable-arp-ping --packet-trace
+
+Starting Nmap 7.80 ( https://nmap.org ) at 2020-06-16 20:10 CEST
+<SNIP>
+NSOCK INFO [0.4200s] nsock_trace_handler_callback(): Callback: READ SUCCESS for EID 18 [10.129.2.28:25] (35 bytes): 220 inlane ESMTP Postfix (Ubuntu)..
+Service scan match (Probe NULL matched with NULL line 3104): 10.129.2.28:25 is smtp.  Version: |Postfix smtpd|||
+NSOCK INFO [0.4200s] nsock_iod_delete(): nsock_iod_delete (IOD #1)
+Nmap scan report for 10.129.2.28
+Host is up (0.076s latency).
+
+PORT   STATE SERVICE VERSION
+25/tcp open  smtp    Postfix smtpd
+MAC Address: DE:AD:00:00:BE:EF (Intel Corporate)
+Service Info: Host:  inlane
+
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 0.47 seconds
+```
+
+- we can see port status, Service name, hostname.
+
+`NSOCK INFO [0.4200s] nsock_trace_handler_callback(): Callback: READ SUCCESS for EID 18 [10.129.2.28:25] (35 bytes): 220 inlane ESMTP Postfix (Ubuntu)..`
+
+- we can see what nmap didnt show us by connecting to smtp server using nc and intercepting traffic using tcpdump
+
+
+### Tcpdump
+```bash
+biscuitrescue@htb[/htb]$ sudo tcpdump -i eth0 host 10.10.14.2 and 10.129.2.28
+
+tcpdump: verbose output suppressed, use -v or -vv for full protocol decode
+listening on eth0, link-type EN10MB (Ethernet), capture size 262144 bytes
+```
+
+### NC
+```bash
+biscuitrescue@htb[/htb]$  nc -nv 10.129.2.28 25
+
+Connection to 10.129.2.28 port 25 [tcp/*] succeeded!
+220 inlane ESMTP Postfix (Ubuntu)
+```
+
+### intercepted traffic
+```bash
+18:28:07.128564 IP 10.10.14.2.59618 > 10.129.2.28.smtp: Flags [S], seq 1798872233, win 65535, options [mss 1460,nop,wscale 6,nop,nop,TS val 331260178 ecr 0,sackOK,eol], length 0
+18:28:07.255151 IP 10.129.2.28.smtp > 10.10.14.2.59618: Flags [S.], seq 1130574379, ack 1798872234, win 65160, options [mss 1460,sackOK,TS val 1800383922 ecr 331260178,nop,wscale 7], length 0
+18:28:07.255281 IP 10.10.14.2.59618 > 10.129.2.28.smtp: Flags [.], ack 1, win 2058, options [nop,nop,TS val 331260304 ecr 1800383922], length 0
+18:28:07.319306 IP 10.129.2.28.smtp > 10.10.14.2.59618: Flags [P.], seq 1:36, ack 1, win 510, options [nop,nop,TS val 1800383985 ecr 331260304], length 35: SMTP: 220 inlane ESMTP Postfix (Ubuntu)
+18:28:07.319426 IP 10.10.14.2.59618 > 10.129.2.28.smtp: Flags [.], ack 36, win 2058, options [nop,nop,TS val 331260368 ecr 1800383985], length 0
+```
+## lab solved by
+`nc -nv <IP> <PORT>`
+
+# Nmap Scripting Engine
+<https://nmap.org/nsedoc/index.html>
+- possibility to create scripts in Lua for interaction w services.
+- 14 total categories:
+
+| **Category** | **Description** |
+| --- | --- |
+| auth | Determination of auth creds |
+| broadcast | scripts used for host discovery by broadcasting & discovered hosts |
+|  | can be auto added to remaining scans. |
+| brute | execs scripts which try to log in to respective serv by |
+|  | brute-forcing w creds |
+| default | default scripts `-sC` |
+| discovery | eval of accessible services |
+| dos | used to check for DoS vulns -> used less as harms services. |
+| exploit | tries to exploit known vulns for scanned port |
+| external | scripts which use external services for further processing |
+| fuzzer | id vulns and unexpected packet handling by sending diff fields |
+| intrusive | could negatively affect target system |
+| malware | check if malware affects target system |
+| safe | defensive scripts which do not perform intrusive & destructive |
+|  | access. |
+| version | extension for service detection |
+| vuln | id of specific vulns |
+
+## default
+`sudo nmap <target> -sC`
+
+## specific scripts category
+`sudo nmap <target> --script <category>`
+
+## defined scripts
+`sudo nmap <target> --script <script-name>,<script-name>,...`
+
+## Nmap - specifying scripts
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.28 -p 25 --script banner,smtp-commands
+
+Starting Nmap 7.80 ( https://nmap.org ) at 2020-06-16 23:21 CEST
+Nmap scan report for 10.129.2.28
+Host is up (0.050s latency).
+
+PORT   STATE SERVICE
+25/tcp open  smtp
+|_banner: 220 inlane ESMTP Postfix (Ubuntu)
+|_smtp-commands: inlane, PIPELINING, SIZE 10240000, VRFY, ETRN, STARTTLS, ENHANCEDSTATUSCODES, 8BITMIME, DSN, SMTPUTF8,
+MAC Address: DE:AD:00:00:BE:EF (Intel Corporate)
+```
+- can recognise **Ubuntu** distro by using `banner` script.
+- `smtp-commands` shows us which command we can use by interacting w target SMTP server.
+
+%% may help find existing users on target %%
+- `-A` -> aggressive: scans target w multiple options -> (`-sV`, `-O`, `--traceroute`, `-sC`)
+
+### Aggressive Scan
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.28 -p 80 -A
+Starting Nmap 7.80 ( https://nmap.org ) at 2020-06-17 01:38 CEST
+Nmap scan report for 10.129.2.28
+Host is up (0.012s latency).
+
+PORT   STATE SERVICE VERSION
+80/tcp open  http    Apache httpd 2.4.29 ((Ubuntu))
+|_http-generator: WordPress 5.3.4
+|_http-server-header: Apache/2.4.29 (Ubuntu)
+|_http-title: blog.inlanefreight.com
+MAC Address: DE:AD:00:00:BE:EF (Intel Corporate)
+Warning: OSScan results may be unreliable because we could not find at least 1 open and 1 closed port
+Aggressive OS guesses: Linux 2.6.32 (96%), Linux 3.2 - 4.9 (96%), Linux 2.6.32 - 3.10 (96%), Linux 3.4 - 3.10 (95%), Linux 3.1 (95%), Linux 3.2 (95%), 
+AXIS 210A or 211 Network Camera (Linux 2.6.17) (94%), Synology DiskStation Manager 5.2-5644 (94%), Netgear RAIDiator 4.2.28 (94%), 
+Linux 2.6.32 - 2.6.35 (94%)
+No exact OS matches for host (test conditions non-ideal).
+Network Distance: 1 hop
+
+TRACEROUTE
+HOP RTT      ADDRESS
+1   11.91 ms 10.129.2.28
+
+OS and Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 11.36 seconds
+```
+## Vulnerability Assessment
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.28 -p 80 -sV --script vuln 
+
+Nmap scan report for 10.129.2.28
+Host is up (0.036s latency).
+
+PORT   STATE SERVICE VERSION
+80/tcp open  http    Apache httpd 2.4.29 ((Ubuntu))
+| http-enum:
+|   /wp-login.php: Possible admin folder
+|   /readme.html: Wordpress version: 2
+|   /: WordPress version: 5.3.4
+|   /wp-includes/images/rss.png: Wordpress version 2.2 found.
+|   /wp-includes/js/jquery/suggest.js: Wordpress version 2.5 found.
+|   /wp-includes/images/blank.gif: Wordpress version 2.6 found.
+|   /wp-includes/js/comment-reply.js: Wordpress version 2.7 found.
+|   /wp-login.php: Wordpress login page.
+|   /wp-admin/upgrade.php: Wordpress login page.
+|_  /readme.html: Interesting, a readme.
+|_http-server-header: Apache/2.4.29 (Ubuntu)
+|_http-stored-xss: Couldn't find any stored XSS vulnerabilities.
+| http-wordpress-users:
+| Username found: admin
+|_Search stopped at ID #25. Increase the upper limit if necessary with 'http-wordpress-users.limit'
+| vulners:
+|   cpe:/a:apache:http_server:2.4.29:
+|       CVE-2019-0211   7.2 https://vulners.com/cve/CVE-2019-0211
+|       CVE-2018-1312   6.8 https://vulners.com/cve/CVE-2018-1312
+|       CVE-2017-15715  6.8 https://vulners.com/cve/CVE-2017-15715
+<SNIP>
+```
+
+# Performance
+
+## Timeouts
+- when nmap sends packet, it takes some time (`Round-Trip-Time` - `RTT`) to rcv response from scanned port.
+- defaults -> (`--min-RTT-timeout` = `100ms`)
+
+- setting init RTT timeout to too short timeperiod -> overlook hosts. 
+
+#### default scan
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.0/24 -F
+
+<SNIP>
+Nmap done: 256 IP addresses (10 hosts up) scanned in 39.44 seconds
+```
+
+#### Optimised RTT
+```bash
+biscuitrescue@htb[/htb]$ sudo nmap 10.129.2.0/24 -F --initial-rtt-timeout 50ms --max-rtt-timeout 100ms
+
+<SNIP>
+Nmap done: 256 IP addresses (8 hosts up) scanned in 12.29 seconds
+```
+
+## Max Retries
+- default = 10
+- `--max-retries`
+
+## Rates
+- during white-box pentesting -> may get whitelisted to check systems for vulns, test protection measures.
+- if we know bandwidth, we can work w rate of packets sent. 
+- speeds up scans.
+- `--min-rate <number>`
+
+## Timing
+- `-T <0-5>`
+- determine aggressiveness of scan.
+- default = 3
+
+<https://nmap.org/book/performance-timing-templates.html>
+<https://nmap.org/book/man-performance.html>

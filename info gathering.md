@@ -1,0 +1,711 @@
+---
+id: 47aaa31c-f8cf-4211-997a-cbcee76b2bad
+created: 2026-05-30T14:56:02
+---
+
+# TOC
+- [[#WHOIS|WHOIS]]
+- [[#DNS|DNS]]
+  - [[#Digging DNS|Digging DNS]]
+  - [[#Subdomains|Subdomains]]
+  - [[#DNS Zone Transfers|DNS Zone Transfers]]
+  - [[#TODO Virtual Hosts|Virtual Hosts]]
+  - [[#Certificate Transparency Logs|Certificate Transparency Logs]]
+- [[#Fingerprinting|Fingerprinting]]
+  - [[#Fingerprinting Techniques|Fingerprinting Techniques]]
+- [[#Crawling|Crawling]]
+  - [[#Crawling#Robots.txt|Robots.txt]]
+  - [[#Well Known URIs|Well Known URIs]]
+  - [[#TODO Creepy Crawlies|Creepy Crawlies]]
+- [[#Search Engines|Search Engines]]
+  - [[#Search Operators|Search Operators]]
+  - [[#Google Dorking|Google Dorking]]
+- [[#Web Archives|Web Archives]]
+  - [[#HOW|HOW]]
+  - [[#Why it Matters for Web Recon|Why it Matters for Web Recon]]
+- [[#Automating Recon|Automating Recon]]
+  - [[#WHY|WHY]]
+  - [[#Recon Frameworks|Recon Frameworks]]
+  - [[#FinalRecon|FinalRecon]]
+
+# WHOIS
+- query & respoinse protocol designed to access DB that stores info about registered internet resources
+- primarily associated w domain names.
+- provides details about IP addr blocks & anon systems
+- [WhoisFreaks](https://whoisfreaks.com/) -> reveal changes in ownership, contact info, technical details over time
+
+# DNS
+- [[Host Based#DNS|DNS]]
+
+## Digging DNS
+### Hosts file
+- simple txt file used to map hostnames to IP addr
+- provides manual mehtod of Domain Name Resolution which bypasses DNS.
+- `hosts` -> direct local overrides translation of domain names to IP addrs.
+- useful for devm troubleshooting, blocking websites.
+
+- Win -> `C:\Windows\System32\drivers\etc\hosts`
+
+### Zones
+- distinct part of domain namespace.
+- virtual container for set of domain names.
+- domain & all subdomains belong to same DNS Zone
+
+### DIG
+- `domain information groper`
+- `@` -> specifies specific name server to query
+- `+trace` -> shows full path of DNS Resolution
+- `-x <ip>` -> reverse lookup on IP to find associated hostname
+- `+short domain.com` -> short concise answer
+- `+noall +answer` -> only answer section of query output
+- `ANY` -> all avl DNS records for domain. (many DNS servers ignore `ANY` queries to reduce load and prevent abuse)
+
+### Groping DNS
+```bash
+biscuitrescue@htb[/htb]$ dig google.com
+
+; <<>> DiG 9.18.24-0ubuntu0.22.04.1-Ubuntu <<>> google.com
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 16449
+;; flags: qr rd ad; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0
+;; WARNING: recursion requested but not available
+
+;; QUESTION SECTION:
+;google.com.                    IN      A
+
+;; ANSWER SECTION:
+google.com.             0       IN      A       142.251.47.142
+
+;; Query time: 0 msec
+;; SERVER: 172.23.176.1#53(172.23.176.1) (UDP)
+;; WHEN: Thu Jun 13 10:45:58 SAST 2024
+;; MSG SIZE  rcvd: 54
+```
+
+1. Header 
+   * `;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 16449`
+     - indicates type of query(`QUERY`), successful status (`NOERROR`), unique id (`16449`)
+   * `;; flags: qr rd ad; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0`
+     - desc flags in DNS header
+     - `qr` -> query response flag (indicates this is response)
+     - `rd` -> recursion desired flag (recursion was requested)
+     - `ad` -> authentic data flag (resolver considers data authentic)
+     - remaining numbers indicate number of entries in each section of DNS response
+   * `;; WARNING: recursion requested but not available`
+     - server doesn't support recursion
+
+2. Question Section
+   * `;google.com. IN A`
+     - ques: what is IPv4 addr (`A`)
+
+3. Answer Section
+   * `google.com.             0       IN      A       142.251.47.142`
+     - answer to query.
+     - '`0`' -> `TTL` (How long result can be cached before being refreshed)
+
+4. Footer
+   * `;; Query time: 0 msec`
+     - time taken for query to be processed & response to be rcvd
+   * `;; SERVER: 172.23.176.1#53(172.23.176.1) (UDP)`
+     - IDs DNS server which provided answer & protocol used (UDP)
+   * `;; WHEN: Thu Jun 13 10:45:58 SAST 2024`
+     - Timestamp of when query was made
+   * `;; MSG SIZE  rcvd: 54`
+     - size of DNS msg rcvd (54B)
+
+5. Opt (**Pseudosection**)
+   * extension mechanisms (EDNS) -> allows for larger msg sizes, DNSSEC support
+
+## Subdomains
+- extensions of main domain, created to organise & separate different section sor functionalitiesof website
+
+### Importance
+#### Development & Staging Environment
+- used by companies to test new features/updates before deploying them to main site
+- relaxed security measures -> contain vulns/expose sens info
+
+#### Hidden Login Portals
+- subdomains might host admin panels || other login pages not meant to be publicly accessible.
+
+#### Legacy application
+- Older & forgotten apps might reside on subdomains -> outdated software w known vulns
+
+#### sensitive info
+- subdomains can inadvertently expose confidential docs, internal data, config files
+
+### Subdomain Enumeration
+- from DNS perspective, subdomains repr by `A` or `AAAA` records -> map subdomain name to corresponding IP addr
+- `CNAME` records might be used to create aliases for subdomains -> pointing them to other domains/subdomains
+
+##### Active Subdomain Enum
+directly interacting w target domain's DNS to uncover subdomains.
+1. [[Host Based#DIG - AXFR Zone Transfer|DNS Zone Transfer]]
+2. [[#Subdomain Brute-Force Enum|Subdomain Brute-Force Enum]] -> testing list of potential subdomains against target
+   - `dnsenum`, `ffuf`, `gobuster`
+
+##### Passive Subdomain Enum
+1. `Certificate Transparency Logs`
+   - public repos of SSL/TLS certs
+   - certs can include list of associated subdomains in **Subject Alternative Name** (SAN) field
+2. `search engines`
+   - use search operators (`site:`)
+
+#### Subdomain Brute-Force Enum
+- leverages pre-defined lists of potential subdomain names.
+
+- Breakdown:
+  1) **Wordlist Selection**: selecting wordlist containing potential subdomain names:
+     - `General Purpose`: contain broad range of common subdomain names
+       %% useful when we dont know target's naming convention %%
+
+     - `Targeted`: focus on specific industries, tech, naming patterns relevant to target.
+       %% more efficient -> reduce chances of false positives %%
+
+     - `Custom`: create own wordlist based on specific keywords, patterns intel from other sources.
+
+  2) **Iteration & Querying**: script/tool iterates through wordlist, appending each word/phrase to main domain.
+
+  3) **DNS Lookup**: DNS query performed for each potential subdomain to check if it resolves to an IP. 
+     %% typically done using A || AAAA %%
+
+  4) **Filtering & Validation**
+
+##### DNSEnum
+
+```bash
+dnsenum --enum inlanefreight.com -f /usr/share/seclists/Discovery/DNS/subdomains-top1million-20000.txt -r
+```
+
+###### DNS Record Enum
+- can retrieve various DNS records (A, AAAA, NS, MX, TXT)
+
+###### Zone Transfer Attempts
+- automatically attempts zone transfers from discovered name servers.
+- most servers configured to prevent unauth zone transfers
+- successful attempt -> trove of DNS info
+
+###### Subdomain Brute-Forcing
+- Brute-forcing using wordlist
+- systematically testing potential subdomain names against target domain 
+
+###### Google Scraping
+- can scrape google search results -> find additional subdomains not listed in DNS records directly
+
+###### Reverse Lookup
+- can perform reverse DNS lookups to ID domains associated w given IP
+
+###### WHOIS Lookups
+
+## DNS Zone Transfers
+- [[Host Based#DIG - AXFR Zone Transfer|DNS Zone Transfer]]
+- less invasive, more efficient method than Brute-forcing
+- designed for replicating DNS records b/w name servers
+
+### Zone Transfer
+- wholesale copy of all DNS records w/in zone (domain & subdomains) from 1 NS to another
+- essential for maintaining consistency & redundancy across DNS servers
+- 
+
+### Zone Transfer Vulnerability
+- info from unauthorised zone transfer:
+  - **subdomains**: Complete list of subdomains
+  - **IP Addrs**: IPs associated w each subdomain
+  - **Name Server Records**
+
+#### Remediation
+- modern DNS servers configured to allow zone trasnfers only to trusted secondary servers.
+
+#### exploiting
+`dig axfr @nsztm1.digi.ninja zonetransfer.me`
+
+## TODO Virtual Hosts
+- once DNS directs traffic to correct server, web server config becomes crucial in determining how incoming reqs are handled.
+- Web servers are designed to host multiple websites/application on single servers
+- achieved through **vhosting**
+
+### Diff b/w VHost & Subdomains
+
+| Subdomain | VHOSTS |
+| --- | --- |
+|  |  |
+| extension of main domain name | config w/in webserver which allow multiple |
+|  | websites/apps on same shared IP4 |
+|  |  |
+| have their own DNS records pointing to | can be associated with TLDs or subdomains |
+| either same IP as main domain or different |  |
+|  |  |
+| used to organise diff sects/servs of website | each VHost can have separate config. |
+|  | gives precise control over how reqs handled |
+|  |  |
+
+### Working of VHosts
+- ability of web servs to distinguish b/w multiple websites/apps sharing same IP.
+- leverages `HTTP Host` header -> included in every `HTTP` request sent by browser.
+- if vhost doesn't have dns record, can still access by modifying hosts file
+
+#### VHOST fuzzing
+- tehcnique to discover public & non-public `subdomains` and `VHosts` by testing various hostnames against known IP addr.
+
+### Server VHOST Lookup
+1. **Browser Requests Website**: initiates HTTP request to webserver associated w domain IP
+2. **Host Header Reveals Domain**: browser includes domain name in req's `host` header. Acts as label to inform webserver which website is being requested.
+3. **Web Server Determines VHOST**: server rcvs req, examines `host` header, constults VHOST config to find matching entry for domain name
+4. **Serving Right Content**: webserver retrieves corresponding files & resources associated w website from document root & sends back to browser as HTTP response
+
+%% host header -> switch, enables webserver to dynamically determine which website to serve based on domain name requested by browser %%
+
+### Types off VHosting
+1. **Name Based**
+   - relies solely on `HTTP Host header` to distinguish b/w websites.
+   - most common & flexible method.
+   - doesn't require multiple IPs
+   - cost-effective, easy to setup, supports most modern webservers
+   - requires webserver to support name-based vhosting, can have limitations w vertain protocols (SSL/TLS)
+2. **IP Based**
+   - assigns unique IP addr to each website hosted on server
+   - server determines which website to serve based on IP addr to which request was sent
+3. **Port Based**
+   - diff websites w diff ports on same IP.
+
+### VHost Discovery Tools
+
+#### gobuster
+- used for dir/file brute-dorcing
+- excels at VHost discovery
+- systemtically sends HTTP requests w diff `Host` headers to target IP.
+- `gobuster vhost -u http://<target_ip>:<port> -w <wordlist> --append-domain`
+  - `-t` -> increase number of threads
+  - `-k` -> ignore SSL/TLS cert err
+  - `-o` -> save o/p to file 
+
+%% always use regex to search for expr (not plain grep) %%
+
+#### ffuf
+- faster, go impl
+- raw keyword replacer
+- `ffuf -w <wordlist> -u http://<target>:<port> -H "Host: FUZZ.<target_domain>" -fs 4242`
+
+## Certificate Transparency Logs
+`digital certificate`: file which verifies website's ID & allows for secure & encrypted comms
+
+- `Certificate Transparency` (`CT`) Logs:
+  - append only ledgers -> record issuance of SSL/TLS certs.
+  - **Global registry of certs**
+
+- whenever a certificate authority issues new cert, it must submit it to multiple CT logs.
+
+- Independent orgs maintain & open for anyone to inspect.
+
+### Purpose
+- **Early detection of Rogue Certs**
+- **Accountability for Certificate Aauthorities**
+- **Strengthening Web PKI (`Public Key Infra`)**
+
+### How CT Logs Work
+1. **Cert Issuance**
+   - Website owner req `SSL/TLS` cert from CA
+   - CA performs due dilligence to verify owner's ID & domain ownership.
+   - after verification, CA issues `pre-certificate`
+2. **Log Submission**
+   - CA submits `pre-certificate` to multiple CT logs.
+   - each log operated by diff org.
+   - logs -> append only
+3. **Signed Cert Timestamp (SCT)**
+   - after recieving `pre-certificate` to multiple CT logs, each CT log generates `Signed Certificate Timestamp`.
+   - `SCT` -> cryptographic proof that the cert was submitted to log at specific time.
+   - `SCT` included in final certicate issued to website owner.
+4. **Browser Verification**
+   - user's browser checks cert's `SCT` on connecting to website
+   - `SCTs` verified against public CT logs to confirm the cert was issued & logged correctly
+   - if `SCT` valid, browser est. secure connection. else -> warning display
+5. **Monitoring & Auditing**
+   - CT logs continously monitored by various entities:
+     - security researchers, website owners, browser vendors.
+   - look for anomalies, sus certs
+
+### Merkle Tree Structure
+- ensure CT logs' integrity & tamper-proof nature.
+- each leaf node represents cert
+- each non-leaf node represents hash of child nodes.
+- merkle root = single hash representing entire log.
+
+### CT Logs & Web Recon
+- provide definitive record of certs issued for domain & subdomains
+- unveil subdomains associated w old/expired certs -> may host outdated s/w || configs -> potentially vuln to exploitation
+
+### Searching CT Logs
+1. [crt.sh](https://crt.sh/)
+2. [censys](https://search.censys.io/)
+
+#### crt.sh
+- `curl -s "https://crt.sh/?q=face.com&output=json" | jq -r '/[] | select(.name_value | contains("dev")) | .name_value' | sort -u`
+
+# Fingerprinting
+- extracting technical details about tech powering website/webapp
+- digital signatures of web servers, OS, software components can reveal critical info about target's infra & potential security weakness.
+- enables:
+  1. **Targeted attacks**: tells specific technologies in use
+  2. **Identifying Misconfigs**: exposes misconfigured/outdated software, default settings
+  3. **Prioritising Targets**: Id'ing systems more likely to be vuln/hold valuable info
+  4. **Building comprehensive profile**: combining fingerprint w other recon findings -> holistic view of target's infra.
+
+## Fingerprinting Techniques
+- **Banner Grabbing**
+- **analysing HTTP Headers**
+- **Probing for specific responses**
+- **analysing page content**
+
+### Banner Grabbing
+- `curl -I <domain>` (--head)
+  - includes server banner
+
+#### Wafw00f
+- to detect presence of WAF
+
+#### Nikto
+- open-source web server scanner
+- vuln assessment tool
+- `nikto -h inlanefreight.com -Tuning b`
+
+# Crawling
+- aka `spidering`
+- automated process of systematically browsing WWW
+
+### Working
+- starts w seed URL -> init page to crawl
+
+### Types
+1. BFS: broad overview of website struct & content
+2. DFS: specific content/reaching deep into website's struct
+
+### Extracting Valuable info
+- **Links (Internal & External)**
+  - crawlers collect links. map out website struct, discover hidden pages, ID relationships w external resources.
+- **Comments**
+  - oversharing in comment sections of social media, forums, blogs
+- **metadata**
+  - `data about data`
+  - includes info -> page titles, descr, keywords, author names, dates
+- **sens files**
+  - backup, config, logs, API keys
+
+## Robots.txt
+- etiquette guide for bots -> outlines which areas of website allowed to access & which are off limits
+- text file placed in root dir of website.
+- dheres to **Robot Exclusion Standard**, guidelines for how crawlers should behave when visting site they can & can't crawl
+- target specific user agents -> identifiers for different types of bots
+
+### Struct
+1. **User Agent**
+   - specifies which crawler the rule applies to.
+   - wildcards allowed
+   - can be specific (`Googlebot` || `Bingbot`)
+2. **Directives**
+   - provide specific instructions to Id'd user agent
+
+### Why it is Followed
+not scrictly enforceable, but most legit web crawlers & search engines will respect directives
+
+- `Avoiding Overburdening Servers`
+  - limit crawler access to certain areas.
+- `Protecting Sensitive Information`
+  - shield pvt/confidential info from being indexed by search engines
+- `Legal & Ethical Compliance`
+  - in some cases, ignoring `robot.txt` -> violation of website's ToS or even legal issue (especially if copyrighted material involved)
+
+### Robots.txt in web recon
+- `Uncovering Hidden Dirs`
+  - disallowed paths -> files owner wants to keep out of reach from Search engine crawlers
+- `Mapping Web Struct`
+  - create map of website structure by analysing (dis)allowed paths
+- `Detecting Crawler Traps`
+  - honeypots to lure malicious bots
+
+### Robots.txt
+```txt
+User-agent: *
+Disallow: /admin/
+Disallow: /private/
+Allow: /public/
+
+User-agent: Googlebot
+Crawl-delay: 10
+
+Sitemap: https://www.example.com/sitemap.xml
+```
+
+## Well Known URIs
+- `.well-known` std
+- serves as standardised dir w/in website's root domain
+- location -> `/.well-known/` on webserver
+  - centralises website's critical metadata -> config, info(srv, protocols, security mechanisms)
+- simplifies discovery & access process by est. consistent location for data.
+
+- **Internet Assigned Numbers Authority** (`IANA`) maintains [Registry](https://www.iana.org/assignments/well-known-uris/well-known-uris.xhtml) of `.well-known` URIs
+
+### Examples
+- `security.txt` -> contact info for security researchers (ref: RFC 9116)
+- `/.well-known/change-password` -> standard URL for directing users to pass change page ([ref](https://w3c.github.io/webappsec-change-password-url/#the-change-password-well-known-uri))
+- `openid-configuration` -> config details for OpenID Connect (ID layer on top of OAuth 2.0) ([ref](http://openid.net/specs/openid-connect-discovery-1_0.html))
+- `assetlinks.json` -> verifying ownership of digital assets ([ref](https://github.com/google/digitalassetlinks/blob/master/well-known/specification.md))
+- `mta-sts.txt` -> policy for **SMTP MTA Strict Transport Security** (ref: RFC 8461)
+
+### Web Recon
+- discover endpoints
+
+#### openid-configuration
+- OpenID Connect Discovery Protocol (ID layer built on top of OAuth 2.0)
+- returns json doc w metadata about provider's endpoints
+```json
+{
+  "issuer": "https://example.com",
+  "authorization_endpoint": "https://example.com/oauth2/authorize",
+  "token_endpoint": "https://example.com/oauth2/token",
+  "userinfo_endpoint": "https://example.com/oauth2/userinfo",
+  "jwks_uri": "https://example.com/oauth2/jwks",
+  "response_types_supported": ["code", "token", "id_token"],
+  "subject_types_supported": ["public"],
+  "id_token_signing_alg_values_supported": ["RS256"],
+  "scopes_supported": ["openid", "profile", "email"]
+}
+```
+
+##### Info obtained:
+1. Endpoint discovery:
+   + Authorisation Endpoint
+   + Token Endpoint
+   + Userinfo Endpoint
+2. JWKs URI
+   + reveals `JSON Web Key Set`
+   + details cryptographic keys used by server.
+3. supported scopes & response types
+4. Algo details
+
+## TODO Creepy Crawlies
+
+### Burp Suite Spider
+- web app testing platform
+- maps out webapps
+- ID hidden content
+- uncover potential vuln
+
+### OWASP ZAp (Zed Attack Proxy)
+- free open-source web app security scanner
+- automated & manual modes
+- spider component to crawl web
+
+### Scrapy (Python Framework)
+- versatile, scalable framework for building custom crawlers
+
+#### ReconSpider
+```bash
+biscuitrescue@htb[/htb]$ wget -O ReconSpider.zip https://academy.hackthebox.com/storage/modules/144/ReconSpider.v1.2.zip
+biscuitrescue@htb[/htb]$ unzip ReconSpider.zip
+```
+
+### Apache Nutch (Scalable Crawler):
+- highly extensible open source in java
+- requires mmore technical expertise to setup & config
+
+# Search Engines
+## Search Operators
+- `site:` -> limits results to specific domain/website
+- `inurl:` -> finds pages w specific term in URL
+- `filetype:` -> searches for files of particular type
+- `intitle:` -> pages w specific term in title
+- `intext:` || `inbody:` -> searches for term w/in body text of pages
+- `cache:` -> displays cached version of webpage if avl
+- `link:` -> finds page which links to specific webpage
+- `related:` -> finds page related to specific webpage
+- `info:` -> summary of info about webpage
+- `define:` -> definitions of word/phrase
+- `numrange:` -> numbers w/in specific range
+- `allintext:` -> pages containing all specified words in body
+- `allinurl:` -> pages containing all specified in url
+- `allintitle:` -> pages containing all specified in title
+- `AND` -> narrows result by requiring all terms to be present
+- `OR` -> Broadens results, includes pages w any of the terms
+- `NOT` -> exclude
+- `*` (wildcard) -> any char of word
+- `..` -> results w/in specified numerical range.
+- `" "` -> exact phrase
+- `-` -> excludes term
+
+## Google Dorking
+leverage power of SEOs to uncover sens info, sec vulns, hidden content on website.
+
+1) Finding Login Pages:
+   - `site:example.com inurl:login`
+   - `site:example.com (inurl:login OR inurl:admin)`
+
+2) Identifying Exposed Files:
+   - `site:example.com filetype:pdf`
+   - `site:example.com (filetype:xls OR filetype:docx)`
+
+3) Uncovering Configuration Files:
+   - `site:example.com inurl:config.php`
+   - `site:example.com (ext:conf OR ext:cnf)`
+
+   %% (searches for extensions commonly used for configuration files) %%
+
+4) Locating Database Backups:
+   `site:example.com inurl:backup`
+   `site:example.com filetype:sql`
+
+# Web Archives
+- [Wayback Machine](https://web.archive.org/)
+- digital archive of WWW, other information on the Internet
+- **go back in time**, view snapshots of websites as they appeared at various points in their history
+- snapshots = captures = archives
+  - provide glimpse into the past versions of a website, including its design, content, and functionality.
+
+## HOW
+- ops by using web crawlers to capture snapshots of websites at regular intervals automatically.
+- crawlers nav through web, follow links, index pages
+- wayback machine stores entire content of pages
+
+-> crawling -> archiving -> accessing
+
+1. `Crawling`
+   - automated web crawlers -> browse internet systematically
+   - follow links page to page
+   - download copies of webpages they encounter.
+2. `Archiving`
+   - downloaded webpages, along w associated resources (img, stylesheets, scripts) stored in **Wayback Machine archive**.
+   - each captured page linked to specific datetime
+   - archiving happens at regular intervals depending on website popularity, frequency of updates
+3. `Accessing`
+   - users can access through Wayback Machine Interface
+   - enter website URL & datetime
+   - allows to browse individual pages
+   - provides tools to search specific terms w/in archived content or download entire Rchived website for offline analysis
+
+## Why it Matters for Web Recon
+1. **Uncovering Hidden Assets & Vulnerabilities**
+2. **Tracking Changes & Identifying Patterns**
+3. **Gathering Intel**
+4. **Stealthy Recon**
+
+# Automating Recon
+
+## WHY
+1. Efficiency
+2. Scalability
+3. Consistency
+4. Comprehensive Coverage
+5. Integration
+
+## Recon Frameworks
+1. **FinalRecon** 
+   - SSL certificate checking
+   - Whois information gathering
+   - header analysis
+   - crawling
+
+2. **Recon-ng**
+   - modular structure
+   - DNS enumeration
+   - subdomain discovery
+   - port scanning
+   - web crawling
+   - exploit known vulnerabilities.
+
+3. **theHarvester** 
+   what:
+   - email address
+   - subdomains
+   - hosts
+   - employee names 
+   - open ports
+   - banners 
+
+   from:
+   - search engines
+   - PGP key servers
+   - SHODAN database
+
+4. **SpiderFoot**
+   - integrates with data sources to collect information about a target
+   - IP addresses, domain names, email addresses, and social media profiles. 
+   - DNS lookups, web crawling, port scanning etc
+
+5. **OSINT Framework**
+   - open-source intelligence gathering 
+   - social media, search engines, public records, and more.
+
+## FinalRecon
+- header info
+- whois lookup
+- ssl cert info
+- crawler
+- dns enum
+- subdomain enum
+- dir enum
+- wayback machine
+
+[GitHub](https://github.com/thewhiteh4t/FinalRecon.git)
+
+```bash
+biscuitrescue@htb[/htb]$ ./finalrecon.py --headers --whois --url http://inlanefreight.com
+
+ ______  __   __   __   ______   __
+/\  ___\/\ \ /\ "-.\ \ /\  __ \ /\ \
+\ \  __\\ \ \\ \ \-.  \\ \  __ \\ \ \____
+ \ \_\   \ \_\\ \_\\"\_\\ \_\ \_\\ \_____\
+  \/_/    \/_/ \/_/ \/_/ \/_/\/_/ \/_____/
+ ______   ______   ______   ______   __   __
+/\  == \ /\  ___\ /\  ___\ /\  __ \ /\ "-.\ \
+\ \  __< \ \  __\ \ \ \____\ \ \/\ \\ \ \-.  \
+ \ \_\ \_\\ \_____\\ \_____\\ \_____\\ \_\\"\_\
+  \/_/ /_/ \/_____/ \/_____/ \/_____/ \/_/ \/_/
+
+[>] Created By   : thewhiteh4t
+ |---> Twitter   : https://twitter.com/thewhiteh4t
+ |---> Community : https://twc1rcle.com/
+[>] Version      : 1.1.6
+
+[+] Target : http://inlanefreight.com
+
+[+] IP Address : 134.209.24.248
+
+[!] Headers :
+
+Date : Tue, 11 Jun 2024 10:08:00 GMT
+Server : Apache/2.4.41 (Ubuntu)
+Link : <https://www.inlanefreight.com/index.php/wp-json/>; rel="https://api.w.org/", <https://www.inlanefreight.com/index.php/wp-json/wp/v2/pages/7>; rel="alternate"; type="application/json", <https://www.inlanefreight.com/>; rel=shortlink
+Vary : Accept-Encoding
+Content-Encoding : gzip
+Content-Length : 5483
+Keep-Alive : timeout=5, max=100
+Connection : Keep-Alive
+Content-Type : text/html; charset=UTF-8
+
+[!] Whois Lookup : 
+
+   Domain Name: INLANEFREIGHT.COM
+   Registry Domain ID: 2420436757_DOMAIN_COM-VRSN
+   Registrar WHOIS Server: whois.registrar.amazon.com
+   Registrar URL: http://registrar.amazon.com
+   Updated Date: 2023-07-03T01:11:15Z
+   Creation Date: 2019-08-05T22:43:09Z
+   Registry Expiry Date: 2024-08-05T22:43:09Z
+   Registrar: Amazon Registrar, Inc.
+   Registrar IANA ID: 468
+   Registrar Abuse Contact Email: abuse@amazonaws.com
+   Registrar Abuse Contact Phone: +1.2024422253
+   Domain Status: clientDeleteProhibited https://icann.org/epp#clientDeleteProhibited
+   Domain Status: clientTransferProhibited https://icann.org/epp#clientTransferProhibited
+   Domain Status: clientUpdateProhibited https://icann.org/epp#clientUpdateProhibited
+   Name Server: NS-1303.AWSDNS-34.ORG
+   Name Server: NS-1580.AWSDNS-05.CO.UK
+   Name Server: NS-161.AWSDNS-20.COM
+   Name Server: NS-671.AWSDNS-19.NET
+   DNSSEC: unsigned
+   URL of the ICANN Whois Inaccuracy Complaint Form: https://www.icann.org/wicf/
+
+
+[+] Completed in 0:00:00.257780
+
+[+] Exported : /home/htb-ac-643601/.local/share/finalrecon/dumps/fr_inlanefreight.com_11-06-2024_11:07:59
+```
