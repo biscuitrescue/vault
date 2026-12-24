@@ -1,4 +1,10 @@
 {
   "showRibbon": false,
-  "cssTheme": "Typomagical"
+  "cssTheme": "Comfort Smooth",
+  "accentColor": "#9d8fbc",
+  "interfaceFontFamily": "Source Code Pro",
+  "textFontFamily": "Source Code Pro,Monaspace Neon,Zed Mono",
+  "monospaceFontFamily": "Zed Mono",
+  "showViewHeader": true,
+  "nativeMenus": true
 }

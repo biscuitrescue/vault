@@ -14,6 +14,7 @@ created: 2026-04-22T02:37:40
 - [[password attacks]]
 - [[Attacking Common Services]]
 - [[Pivoting, Tunneling, Port Fwding]]
+- [[Active directory]]
 
 > fileless attacks run the payload directly in memory or leverage legitimate system tools to run malicious code without having to drop executable files on the disk
 
