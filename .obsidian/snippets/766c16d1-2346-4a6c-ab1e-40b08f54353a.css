@@ -1,0 +1,7 @@
+.theme-dark {
+    --text-highlight-bg: #6603fc;
+}
+
+.cm-s-obsidian span.cm-inline-code {
+    color: #8A5CFE;
+}

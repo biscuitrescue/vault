@@ -1,10 +1,13 @@
 {
   "showRibbon": false,
-  "cssTheme": "Comfort Smooth",
-  "accentColor": "#9d8fbc",
+  "cssTheme": "Maple",
+  "accentColor": "#adc2d7",
   "interfaceFontFamily": "Source Code Pro",
   "textFontFamily": "Source Code Pro,Monaspace Neon,Zed Mono",
   "monospaceFontFamily": "Zed Mono",
   "showViewHeader": true,
-  "nativeMenus": true
+  "nativeMenus": true,
+  "enabledCssSnippets": [
+    "766c16d1-2346-4a6c-ab1e-40b08f54353a"
+  ]
 }
